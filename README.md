@@ -49,7 +49,7 @@ run_all.sh               the same pipeline as a shell script
 
 ## Running
 
-On Colab: open `notebooks/run_colab.ipynb`, choose a GPU runtime, set `REPO_URL`, run all cells.
+On Colab: open `notebooks/run_colab.ipynb` ([open in Colab](https://colab.research.google.com/github/ZiheLiu0424/elec576-aigi-detection/blob/main/notebooks/run_colab.ipynb)), choose a GPU runtime, run all cells.
 Locally (CUDA or Apple MPS):
 
 ```bash
