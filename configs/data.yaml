@@ -1,0 +1,53 @@
+# Subset of GenImage (Zhu et al., NeurIPS 2023) from the Hugging Face mirror
+# nebula/GenImage-arrow.  Each generator folder holds both real ImageNet photos
+# (label 0) and that generator's images (label 1).
+#
+# Protocol: train on Stable Diffusion v1.4 only, test on everything else.
+# If streaming a config fails, switch that source to
+#   loader: shards
+#   data_dir: data/<train|test>/<GeneratorFolder>
+# which downloads whole .arrow shards instead.
+
+out_dir: data          # normalised images (resize 256 + center crop + JPEG q95)
+raw_dir: data_raw      # original bytes, only for sources with keep_raw: true
+size: 256
+jpeg_quality: 95
+min_side: 128
+real_pool: real_pool   # pairs real photos with fake-only test sets (our SDXL-Turbo / FLUX images)
+
+sources:
+  # ---- training generator ------------------------------------------------
+  - name: sd14
+    hf_id: nebula/GenImage-arrow
+    hf_config: sd14-train
+    split: train
+    data_dir: data/train/stable_diffusion_v_1_4
+    shuffle_buffer: 5000
+    keep_raw: true     # used by the "format shortcut" ablation
+    take:
+      train: {real: 10000, fake: 10000}
+      val:   {real: 1000,  fake: 1000}
+
+  # ---- test sets (official GenImage val split, never seen in training) ----
+  - name: sd14
+    hf_id: nebula/GenImage-arrow
+    hf_config: sd14-test
+    split: test
+    data_dir: data/test/stable_diffusion_v_1_4
+    keep_raw: true
+    take: {test: {real: 1000, fake: 1000}}
+  - {name: sd15,       hf_id: nebula/GenImage-arrow, hf_config: sd15-test,       split: test, data_dir: data/test/stable_diffusion_v_1_5, keep_raw: true, take: {test: {real: 1000, fake: 1000}}}
+  - {name: wukong,     hf_id: nebula/GenImage-arrow, hf_config: wukong-test,     split: test, data_dir: data/test/wukong,     keep_raw: true, take: {test: {real: 1000, fake: 1000}}}
+  - {name: midjourney, hf_id: nebula/GenImage-arrow, hf_config: midjourney-test, split: test, data_dir: data/test/Midjourney, keep_raw: true, take: {test: {real: 1000, fake: 1000}}}
+  - {name: adm,        hf_id: nebula/GenImage-arrow, hf_config: adm-test,        split: test, data_dir: data/test/ADM,        keep_raw: true, take: {test: {real: 1000, fake: 1000}}}
+  - {name: glide,      hf_id: nebula/GenImage-arrow, hf_config: glide-test,      split: test, data_dir: data/test/glide,      keep_raw: true, take: {test: {real: 1000, fake: 1000}}}
+  - {name: vqdm,       hf_id: nebula/GenImage-arrow, hf_config: vqdm-test,       split: test, data_dir: data/test/VQDM,       keep_raw: true, take: {test: {real: 1000, fake: 1000}}}
+  - {name: biggan,     hf_id: nebula/GenImage-arrow, hf_config: biggan-test,     split: test, data_dir: data/test/BigGAN,     keep_raw: true, take: {test: {real: 1000, fake: 1000}}}
+
+  # ---- extra held-out real photos, paired with our own generated test sets
+  - name: real_pool
+    hf_id: nebula/GenImage-arrow
+    hf_config: adm-test
+    split: test
+    data_dir: data/test/ADM
+    take: {test: {real: 2000}}
