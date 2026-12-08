@@ -209,7 +209,12 @@ def fig_examples(data: Path, out: Path, n=4):
     cols = ["real"] + gens
     fig, axes = plt.subplots(n, len(cols), figsize=(1.3 * len(cols), 1.35 * n))
     for j, c in enumerate(cols):
-        d = data / "test" / ("sd14" if c == "real" else c) / ("real" if c == "real" else "fake")
+        if c == "real":
+            d = next((data / "test" / g / "real" for g in GEN_ORDER + ["real_pool"]
+                      if (data / "test" / g / "real").exists() and any((data / "test" / g / "real").iterdir())),
+                     data / "test" / "sd14" / "real")
+        else:
+            d = data / "test" / c / "fake"
         files = sorted(d.glob("*.jpg"))[:: max(1, len(list(d.glob('*.jpg'))) // (n * 5))][:n]
         for i in range(n):
             ax = axes[i, j]

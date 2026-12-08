@@ -168,6 +168,7 @@ def cmd_build(args):
     hash_file = out / "_hashes.txt"
     seen_hashes = set(hash_file.read_text().split()) if hash_file.exists() else set()
     hash_fh = open(hash_file, "a")
+    failed = []
 
     for src in cfg["sources"]:
         name = src["name"]
@@ -185,62 +186,78 @@ def cmd_build(args):
             print(f"[{name}] already complete")
             continue
         print(f"[{name}] need {dict(need)} from {src['hf_id']}")
-        ds = open_stream(src)
-        img_col = lab_col = None
-        pbar = tqdm(total=sum(need.values()), desc=name)
-        seen = 0
-        for row in ds:
-            seen += 1
-            if src.get("max_rows") and seen > src["max_rows"]:
-                break
-            if img_col is None:
-                img_col = find_image_col(row, src.get("image_col"))
-                lab_col = find_label_col(row, src.get("label_col"))
-                print(f"[{name}] image column={img_col!r} label column={lab_col!r}")
-            if not keep_row(row, src.get("filter")):
-                continue
-            lab = label_of(row, src, lab_col)
-            if lab is None:
-                continue
-            split = next((sp for (sp, l), n in need.items() if l == lab and n > 0), None)
-            if split is None:
-                if all(n == 0 for n in need.values()):
-                    break
-                continue
+        attempts = [src]
+        if src.get("loader") != "shards" and src.get("data_dir"):
+            attempts.append({**src, "loader": "shards"})  # fallback: whole .arrow shards
+        for att in attempts:
             try:
-                im, raw_bytes, fmt = to_pil(row[img_col])
-                if min(im.size) < cfg.get("min_side", 128):
-                    continue
-                h = hashlib.md5(im.convert("RGB").resize((64, 64)).tobytes()).hexdigest()
-                if h in seen_hashes:
-                    continue
-                seen_hashes.add(h)
-                hash_fh.write(h + "\n")
-                idx = have[(split, lab)]
-                normalize_image(im, size, q).save(out / split / name / lab / f"{idx:06d}.jpg", quality=100)
-                if src.get("keep_raw", cfg.get("keep_raw", False)):
-                    rd = raw_out / split / name / lab
-                    rd.mkdir(parents=True, exist_ok=True)
-                    ext = "jpg" if fmt in ("jpeg", "jpg") else fmt
-                    if raw_bytes is not None:
-                        (rd / f"{idx:06d}.{ext}").write_bytes(raw_bytes)
-                    else:
-                        im.save(rd / f"{idx:06d}.{ext}")
-            except Exception as e:  # a corrupt image should not kill a long download
-                print(f"[{name}] skip: {e}")
-                continue
-            have[(split, lab)] += 1
-            need[(split, lab)] -= 1
-            pbar.update(1)
-            if all(n == 0 for n in need.values()):
+                fill(att, need, have, out, raw_out, size, q, cfg, seen_hashes, hash_fh)
+            except Exception as e:  # one bad source must not stop the others
+                print(f"[{name}] ERROR with loader={att.get('loader', 'stream')}: {type(e).__name__}: {e}")
+            hash_fh.flush()
+            if not any(need.values()):
                 break
-        pbar.close()
-        hash_fh.flush()
+            print(f"[{name}] still missing {dict(need)}")
         if any(need.values()):
-            print(f"[{name}] WARNING: stream ended early, still missing {dict(need)}")
+            failed.append(name)
 
     pair_reals(out, cfg)
+    if failed:
+        print("\nSOURCES WITH MISSING IMAGES:", ", ".join(failed))
 
+
+def fill(src, need, have, out, raw_out, size, q, cfg, seen_hashes, hash_fh):
+    name = src["name"]
+    ds = open_stream(src)
+    img_col = lab_col = None
+    pbar = tqdm(total=sum(need.values()), desc=f"{name} [{src.get('loader', 'stream')}]")
+    seen = 0
+    for row in ds:
+        seen += 1
+        if src.get("max_rows") and seen > src["max_rows"]:
+            break
+        if img_col is None:
+            img_col = find_image_col(row, src.get("image_col"))
+            lab_col = find_label_col(row, src.get("label_col"))
+            print(f"[{name}] image column={img_col!r} label column={lab_col!r}")
+        if not keep_row(row, src.get("filter")):
+            continue
+        lab = label_of(row, src, lab_col)
+        if lab is None:
+            continue
+        split = next((sp for (sp, l), n in need.items() if l == lab and n > 0), None)
+        if split is None:
+            if all(n == 0 for n in need.values()):
+                break
+            continue
+        try:
+            im, raw_bytes, fmt = to_pil(row[img_col])
+            if min(im.size) < cfg.get("min_side", 128):
+                continue
+            h = hashlib.md5(im.convert("RGB").resize((64, 64)).tobytes()).hexdigest()
+            if h in seen_hashes:
+                continue
+            seen_hashes.add(h)
+            hash_fh.write(h + "\n")
+            idx = have[(split, lab)]
+            normalize_image(im, size, q).save(out / split / name / lab / f"{idx:06d}.jpg", quality=100)
+            if src.get("keep_raw", cfg.get("keep_raw", False)):
+                rd = raw_out / split / name / lab
+                rd.mkdir(parents=True, exist_ok=True)
+                ext = "jpg" if fmt in ("jpeg", "jpg") else fmt
+                if raw_bytes is not None:
+                    (rd / f"{idx:06d}.{ext}").write_bytes(raw_bytes)
+                else:
+                    im.save(rd / f"{idx:06d}.{ext}")
+        except Exception as e:  # a corrupt image should not kill a long download
+            print(f"[{name}] skip: {e}")
+            continue
+        have[(split, lab)] += 1
+        need[(split, lab)] -= 1
+        pbar.update(1)
+        if all(n == 0 for n in need.values()):
+            break
+    pbar.close()
 
 def pair_reals(out: Path, cfg: dict):
     """Fake-only test generators (e.g. our SDXL-Turbo / FLUX sets) get real images
@@ -256,6 +273,8 @@ def pair_reals(out: Path, cfg: dict):
         if gdir.name == pool_name or not (gdir / "fake").exists():
             continue
         rdir = gdir / "real"
+        if not any((gdir / "fake").iterdir()):
+            continue
         if rdir.exists() and any(rdir.iterdir()):
             continue
         n = len(list((gdir / "fake").glob("*")))

@@ -51,3 +51,11 @@ sources:
     split: test
     data_dir: data/test/ADM
     take: {test: {real: 2000}}
+  # backup pool (only used if the ADM source above could not fill it)
+  - name: real_pool
+    hf_id: nebula/GenImage-arrow
+    hf_config: sd15-test
+    split: test
+    data_dir: data/test/stable_diffusion_v_1_5
+    seed: 7
+    take: {test: {real: 2000}}

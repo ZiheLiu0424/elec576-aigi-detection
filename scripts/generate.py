@@ -44,7 +44,8 @@ def load_pipe(name: str, offload: bool):
     from diffusers import AutoPipelineForText2Image, DiffusionPipeline
 
     hub_id = MODELS[name][0]
-    dtype = torch.bfloat16 if name.startswith(("flux", "sd35", "sana")) else torch.float16
+    bf16_ok = torch.cuda.is_available() and torch.cuda.get_device_capability()[0] >= 8  # T4 (7.5) lacks fast bf16
+    dtype = torch.bfloat16 if name.startswith(("flux", "sd35", "sana")) and bf16_ok else torch.float16
     if name == "flux_schnell":
         from diffusers import FluxPipeline
 
@@ -53,6 +54,8 @@ def load_pipe(name: str, offload: bool):
         from diffusers import SanaPipeline
 
         pipe = SanaPipeline.from_pretrained(hub_id, torch_dtype=dtype)
+        if dtype == torch.float16:  # keep the text encoder in fp32 on GPUs without bf16
+            pipe.text_encoder.to(torch.float32)
     elif name == "sd35_medium":
         pipe = DiffusionPipeline.from_pretrained(hub_id, torch_dtype=dtype)
     else:
