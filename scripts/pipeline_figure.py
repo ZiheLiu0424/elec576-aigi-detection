@@ -28,11 +28,11 @@ ax.set_xlim(0, 10)
 ax.set_ylim(0, 3.6)
 ax.axis("off")
 box(ax, 0.05, 1.25, 2.0, 2.25, "Training data",
-    "GenImage: Stable Diff. 1.4\n10k fake + 10k real ImageNet\n\nevery image normalised:\nresize 256, center crop,\nJPEG q95 (removes the\nPNG-vs-JPEG shortcut)", BLUE)
+    "GenImage: Stable Diff. 1.4\n10k fake + 10k real ImageNet\n\nevery image normalised:\nresize 256, center crop,\nJPEG q95 (same format\nfor real and fake)", BLUE)
 box(ax, 2.45, 1.25, 2.55, 2.25, "Detectors",
     "ResNet-50, fine-tuned end to end\nCLIP ViT-L/14, frozen + linear\nDINOv2 ViT-L/14, frozen + linear\nCLIP + DINOv2 fused, linear\n\neach with / without blur+JPEG\naugmentation", ORANGE)
 box(ax, 5.4, 1.25, 2.35, 2.25, "Test generators (unseen)",
-    "same family: SD 1.5, Wukong\nGenImage: Midjourney v5, ADM,\nGLIDE, VQDM, BigGAN\nnew, sampled by us:\nSDXL-Turbo, Sana, FLUX.1\n(1k fake + 1k real each)", AQUA)
+    "same family: SD 1.5, Wukong\nGenImage: Midjourney v5, ADM,\nGLIDE, VQDM, BigGAN\nnew, sampled by us:\nSDXL-Turbo, Sana 0.6B\n(1k fake + 1k real each)", AQUA)
 box(ax, 8.15, 1.25, 1.8, 2.25, "Evaluation",
     "AUC, AP, accuracy\nper generator\n\nunder JPEG 90-30,\n0.5x resize, blur", VIOLET)
 for a, b in [((2.05, 2.4), (2.45, 2.4)), ((5.0, 2.4), (5.4, 2.4)), ((7.75, 2.4), (8.15, 2.4))]:

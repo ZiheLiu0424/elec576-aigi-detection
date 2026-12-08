@@ -1,0 +1,28 @@
+:root { --ink:#1a1a1a; --muted:#5a5a5a; --accent:#00205b; --accent2:#257de0; --line:#d6dbe4; --bg:#f4f6fa; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 1920px; height: 1440px; overflow: hidden; }
+body { font-family: "Inter", "DejaVu Sans", sans-serif; color: var(--ink); background: var(--bg); font-size: 14px; line-height: 1.32; }
+header { background: var(--accent); color: #fff; padding: 22px 36px 18px; height: 150px; }
+.title { font-size: 46px; font-weight: 700; letter-spacing: -0.5px; }
+.sub { font-size: 21px; opacity: .9; margin-top: 4px; }
+.auth { font-size: 19px; margin-top: 10px; opacity: .95; }
+main { display: grid; grid-template-columns: 1fr 1.35fr 1fr; gap: 18px; padding: 18px 22px; height: 1290px; }
+.col { display: flex; flex-direction: column; gap: 11px; overflow: hidden; }
+.box { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 11px 16px; }
+h2 { font-size: 21px; color: var(--accent); border-bottom: 3px solid var(--accent2); padding-bottom: 4px; margin-bottom: 9px; }
+h3 { font-size: 16.5px; color: var(--accent); margin: 8px 0 4px; }
+p { margin-bottom: 7px; }
+ul, ol { padding-left: 20px; } li { margin-bottom: 4px; }
+img { width: 100%; display: block; margin: 6px 0 2px; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.cap { font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; margin: 4px 0 6px; }
+th, td { border-bottom: 1px solid var(--line); padding: 4px 6px; text-align: left; vertical-align: top; }
+th { color: var(--accent); font-weight: 600; }
+table.res td:not(:first-child), table.res th:not(:first-child) { text-align: center; font-variant-numeric: tabular-nums; }
+tr.best td { font-weight: 700; background: #eef4fc; }
+.key { background: #eef4fc; border-left: 5px solid var(--accent2); padding: 8px 10px; border-radius: 4px; }
+.refs { font-size: 12.5px; } .refs li { margin-bottom: 2px; }
+.code { margin-top: 6px; font-weight: 600; color: var(--accent); font-size: 14px; }
+.missing { border: 2px dashed var(--line); color: var(--muted); padding: 30px; text-align: center; margin: 6px 0; }
+.half img { width: 82%; margin: 4px auto; }

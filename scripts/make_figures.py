@@ -77,7 +77,7 @@ def fig_heatmap(df, out, metric="auc"):
     gens = gens_present(d)
     rows = [r for det in DET_ORDER for r in (det, det + " +aug") if r in set(d.row)]
     M = d.pivot_table(index="row", columns="test_gen", values=metric).reindex(index=rows, columns=gens)
-    fig, ax = plt.subplots(figsize=(1.0 + 0.72 * len(gens), 0.9 + 0.42 * len(rows)))
+    fig, ax = plt.subplots(figsize=(1.6 + 0.62 * len(gens), 0.9 + 0.3 * len(rows)))
     cmap = LinearSegmentedColormap.from_list("blues", BLUES)
     ax.imshow(M.values, cmap=cmap, vmin=0.5, vmax=1.0, aspect="auto")
     ax.grid(False)
@@ -109,7 +109,7 @@ def fig_jpeg_curve(df, out):
     d = df[df.distortion.isin(JPEG_Q) & ~df.detector.str.endswith("_raw")].copy()
     d["q"] = d.distortion.map(JPEG_Q)
     d = d[d.test_gen != "sd14"]
-    fig, ax = plt.subplots(figsize=(5.2, 3.4))
+    fig, ax = plt.subplots(figsize=(5.6, 3.0))
     for k, det in enumerate([x for x in DET_ORDER if x in set(d.detector)]):
         for tr, ls in (("clean", "-"), ("aug", "--")):
             g = d[(d.detector == det) & (d.train == tr)].groupby("q").auc.mean().sort_index(ascending=False)
