@@ -108,7 +108,7 @@ def fig_heatmap(df, out, metric="auc"):
 def fig_jpeg_curve(df, out):
     d = df[df.distortion.isin(JPEG_Q) & ~df.detector.str.endswith("_raw")].copy()
     d["q"] = d.distortion.map(JPEG_Q)
-    d = d[d.test_gen != "sd14"]
+    d = d[d.test_gen.map(GEN_GROUP).isin(["unseen (GenImage)", "new (ours)"])]
     fig, ax = plt.subplots(figsize=(5.6, 3.0))
     for k, det in enumerate([x for x in DET_ORDER if x in set(d.detector)]):
         for tr, ls in (("clean", "-"), ("aug", "--")):
@@ -129,7 +129,7 @@ def fig_jpeg_curve(df, out):
 
 
 def fig_distortions(df, out):
-    d = df[~df.detector.str.endswith("_raw") & (df.test_gen != "sd14")]
+    d = df[~df.detector.str.endswith("_raw") & df.test_gen.map(GEN_GROUP).isin(["unseen (GenImage)", "new (ours)"])]
     dists = [x for x in ["clean", "jpeg75", "jpeg50", "resize0.5", "blur1", "blur2"] if x in set(d.distortion)]
     rows = [r for det in DET_ORDER for r in (det, det + " +aug") if r in set(d.row)]
     M = d.groupby(["row", "distortion"]).auc.mean().unstack().reindex(index=rows, columns=dists)
@@ -150,39 +150,40 @@ def fig_distortions(df, out):
 
 
 def fig_shortcut(df, out):
-    """Format-shortcut ablation: train on raw GenImage (real=JPEG, fake=PNG) vs. normalised."""
-    raw = df[df.detector.str.endswith("_raw") & (df.train == "clean") & (df.test_gen == "sd14")]
-    if raw.empty:
+    """Format-bias control: detectors trained on the raw GenImage files (real = JPEG, fake = PNG)
+    vs. on normalised images, scored on the five unseen GenImage generators, as stored and after
+    one JPEG q90 save (which removes the PNG/JPEG difference)."""
+    un = [g for g, k in GEN_GROUP.items() if k == "unseen (GenImage)"]
+    d = df[(df.train == "clean") & df.test_gen.isin(un) & df.distortion.isin(["clean", "jpeg90"])]
+    raws = sorted(x for x in set(d.detector) if x.endswith("_raw"))
+    if not raws:
         return
     rows = []
-    for det_raw in sorted(set(raw.detector)):
+    for det_raw in raws:
         det = det_raw[: -len("_raw")]
-        norm = df[(df.detector == det) & (df.train == "clean") & (df.test_gen == "sd14")]
-        for lab, sub in (("trained on raw files", raw[raw.detector == det_raw]), ("trained on normalised", norm)):
-            for dist, dl in (("clean", "test images as stored"), ("jpeg90", "test images re-saved as JPEG q90")):
-                r = sub[sub.distortion == dist]
-                if len(r):
-                    rows.append({"det": DET_LABEL.get(det, det), "train": lab, "test": dl,
-                                 "fake_acc": float(r.fake_acc.iloc[0]), "real_acc": float(r.real_acc.iloc[0])})
+        for lab, name in (("normalised (ours)", det), ("raw files", det_raw)):
+            for dist, dl in (("clean", "test files as stored"), ("jpeg90", "after one JPEG q90 save")):
+                v = d[(d.detector == name) & (d.distortion == dist)].auc.mean()
+                rows.append({"det": DET_LABEL.get(det, det), "train": lab, "test": dl, "auc": v})
     t = pd.DataFrame(rows)
     t.to_csv(out / "shortcut_table.csv", index=False)
     dets = list(dict.fromkeys(t.det))
-    fig, axes = plt.subplots(1, len(dets), figsize=(3.4 * len(dets), 3.0), squeeze=False)
+    fig, axes = plt.subplots(1, len(dets), figsize=(3.3 * len(dets), 2.9), squeeze=False, sharey=True)
     for ax, det in zip(axes[0], dets):
-        s = t[t.det == det]
-        trains = list(dict.fromkeys(s.train))
-        tests = list(dict.fromkeys(s.test))
+        s_ = t[t.det == det]
+        trains = list(dict.fromkeys(s_.train))
+        tests = list(dict.fromkeys(s_.test))
         for k, te in enumerate(tests):
-            v = [s[(s.train == tr) & (s.test == te)].fake_acc.mean() for tr in trains]
-            ax.bar(np.arange(len(trains)) + (k - 0.5) * 0.38, v, 0.36, color=SERIES[k], label=te)
-            for x, y in zip(np.arange(len(trains)) + (k - 0.5) * 0.38, v):
-                ax.text(x, y + 0.02, f"{y:.2f}", ha="center", fontsize=7, color=INK)
-        ax.set_xticks(range(len(trains)), trains)
-        ax.set_ylim(0, 1.1)
-        ax.set_ylabel("accuracy on SD 1.4 fakes")
+            v = [s_[(s_.train == tr) & (s_.test == te)].auc.mean() for tr in trains]
+            xs = np.arange(len(trains)) + (k - 0.5) * 0.38
+            ax.bar(xs, np.array(v) - 0.5, 0.36, bottom=0.5, color=SERIES[k], label=te)
+            for x, y in zip(xs, v):
+                ax.text(x, y + 0.008, f"{y:.2f}", ha="center", fontsize=7.5, color=INK)
+        ax.set_xticks(range(len(trains)), ["trained on\n" + tr for tr in trains], fontsize=8)
+        ax.set_ylim(0.5, 1.0)
         ax.set_title(det, fontsize=9, loc="left", color=INK)
-        ax.legend(fontsize=7, loc="upper center", bbox_to_anchor=(0.5, -0.14), ncol=1)
-    fig.suptitle("Format shortcut: a detector trained on raw GenImage files", x=0.01, ha="left", fontsize=10)
+    axes[0][0].set_ylabel("mean AUC, 5 unseen GenImage gens")
+    axes[0][-1].legend(fontsize=7, loc="upper left")
     save(fig, out, "format_shortcut")
 
 

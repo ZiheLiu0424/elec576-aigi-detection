@@ -32,12 +32,12 @@ box(ax, 0.05, 1.25, 2.0, 2.25, "Training data",
 box(ax, 2.45, 1.25, 2.55, 2.25, "Detectors",
     "ResNet-50, fine-tuned end to end\nCLIP ViT-L/14, frozen + linear\nDINOv2 ViT-L/14, frozen + linear\nCLIP + DINOv2 fused, linear\n\neach with / without blur+JPEG\naugmentation", ORANGE)
 box(ax, 5.4, 1.25, 2.35, 2.25, "Test generators (unseen)",
-    "same family: SD 1.5, Wukong\nGenImage: Midjourney v5, ADM,\nGLIDE, VQDM, BigGAN\nnew, sampled by us:\nSDXL-Turbo, Sana 0.6B\n(1k fake + 1k real each)", AQUA)
+    "same family: SD 1.5, Wukong\nGenImage: Midjourney v5, ADM,\nGLIDE, VQDM, BigGAN\nnew, sampled by us:\nSDXL-Turbo (2024)\n(1k fake + 1k real each)", AQUA)
 box(ax, 8.15, 1.25, 1.8, 2.25, "Evaluation",
     "AUC, AP, accuracy\nper generator\n\nunder JPEG 90-30,\n0.5x resize, blur", VIOLET)
 for a, b in [((2.05, 2.4), (2.45, 2.4)), ((5.0, 2.4), (5.4, 2.4)), ((7.75, 2.4), (8.15, 2.4))]:
     arrow(ax, a, b)
-ax.text(0.05, 0.85, "Question 1: how far does accuracy drop on generators never seen in training, especially 2024-25 models?",
+ax.text(0.05, 0.85, "Question 1: how far does accuracy drop on generators never seen in training, including a 2024 model?",
         fontsize=8, color=INK)
 ax.text(0.05, 0.5, "Question 2: which pretrained features transfer best?    Question 3: how much survives everyday JPEG / resizing?",
         fontsize=8, color=INK)

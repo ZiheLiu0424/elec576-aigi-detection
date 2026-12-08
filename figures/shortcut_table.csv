@@ -1,0 +1,9 @@
+det,train,test,auc
+CLIP ViT-L/14 probe,normalised (ours),test files as stored,0.8222156
+CLIP ViT-L/14 probe,normalised (ours),after one JPEG q90 save,0.7851096
+CLIP ViT-L/14 probe,raw files,test files as stored,0.8973856000000001
+CLIP ViT-L/14 probe,raw files,after one JPEG q90 save,0.8131474000000001
+ResNet-50 fine-tuned,normalised (ours),test files as stored,0.6876759000000001
+ResNet-50 fine-tuned,normalised (ours),after one JPEG q90 save,0.6785266
+ResNet-50 fine-tuned,raw files,test files as stored,0.8334748
+ResNet-50 fine-tuned,raw files,after one JPEG q90 save,0.6462176
