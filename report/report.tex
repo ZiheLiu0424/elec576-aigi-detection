@@ -186,7 +186,7 @@ CLIP probe, raw files           & 0.988 & 0.897 & 0.890 & 0.964 & 0.534 & -- & &
 
 \begin{figure*}[!t]
 \centering
-\includegraphics[width=0.78\textwidth]{jpeg_two_panel.pdf}
+\includegraphics[width=0.72\textwidth]{jpeg_two_panel.pdf}
 \caption{Robustness to JPEG compression applied at test time: mean AUC for (a) the same-family generators (SD 1.5, Wukong, SDXL-Turbo) and (b) the five unseen GenImage generators. Solid lines: trained without augmentation; dashed: with blur/JPEG/resize augmentation.}
 \label{fig:jpeg}
 \end{figure*}
@@ -222,7 +222,16 @@ On unseen generators (right), the picture differs. DINOv2 and the fused probe de
 
 \textbf{How the experimental design shaped the results.} Training on a single generator and normalizing every image made the comparison strict but fair: the absolute numbers are lower than those reported in papers that train on raw files, but they measure the generator rather than the file. The fixed 0.5 threshold explains the gap between high AUC and modest accuracy. Our sample of 1{,}000 + 1{,}000 images per generator gives AUC estimates with a standard error of roughly 0.01, enough to separate the detectors but not small differences between close variants such as DINOv2 with and without augmentation.
 
-\textbf{Future directions.} (1) Test the generators we could not run: FLUX.1-schnell and Sana need a GPU with at least 24\,GB, and both are diffusion transformers whose decoders differ from SD's, so they are the real test of finding (4). (2) Recalibrate the decision threshold with a few labeled samples from a new generator, which should close much of the gap between AUC and accuracy. (3) Train on more than one generator family (e.g., SD 1.4 plus ADM) and measure how quickly the unseen-generator gap closes. (4) Replace the linear probe with lightweight fine-tuning (e.g., LoRA) of the fused backbones, and analyze which image regions drive the fused detector's decisions.
+\subsection{Next steps}
+The main question raised at the poster session was what comes next. We list the next steps in priority order.
+
+\textbf{(1) Diffusion-transformer generators.} Generate the FLUX.1-schnell and Sana 0.6B test sets on a GPU with at least 24\,GB and bfloat16 support (our script already supports both). These are diffusion transformers whose autoencoders differ from Stable Diffusion's, so they are the decisive test of finding (4): if generator family drives difficulty, all detectors should drop toward their unseen-GenImage level, and the fused probe should again be the most robust.
+
+\textbf{(2) Threshold calibration.} Re-estimate the decision threshold from a small labeled set (e.g., 50 real and 50 fake images) of a new generator, or adapt it without labels by matching the score distribution of incoming images. This does not change AUC but should close most of the gap between the fused probe's 0.92 AUC and its 59\% unseen-fake accuracy, which is what matters for a deployed detector.
+
+\textbf{(3) Multi-family training.} Add one generator from a different family to the training set (e.g., SD 1.4 plus ADM) and measure how much of the unseen gap closes on the remaining generators.
+
+\textbf{(4) Stronger detectors and error analysis.} Replace the linear probe with parameter-efficient fine-tuning (e.g., LoRA) of the fused CLIP+DINOv2 backbones, and use occlusion maps on the hardest generator (ADM) to see why its fakes are missed.
 
 %======================================================================
 \section*{Code Availability}
