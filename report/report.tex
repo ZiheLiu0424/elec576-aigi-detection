@@ -1,0 +1,308 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{xcolor}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+\graphicspath{{figs/}}
+\raggedbottom
+
+\begin{document}
+
+\title{Can AI-Image Detectors Keep Up with New Generators?\\
+A Controlled Study of CNN, CLIP and DINOv2 Detectors Trained on One Generator}
+
+\author{\IEEEauthorblockN{Zihe (Leo) Liu}
+\IEEEauthorblockA{ELEC 576 Introduction to Deep Learning, Fall 2026\\
+Rice University, Houston, TX\\
+NetID: zl237}}
+
+\maketitle
+
+\begin{abstract}
+Image generators can now produce photographs that people cannot tell apart from real ones, and a new generator is released every few months. Automatic detectors are trained on images from generators that already exist, so the practical question is whether they still work on generators they have never seen. We train four detectors on images from a single, older generator (Stable Diffusion 1.4) and test them on eight other generators, including SDXL-Turbo (2024) images that we generated ourselves. The detectors range from a fully fine-tuned convolutional network (ResNet-50) to simple linear classifiers on top of large pretrained vision models (CLIP, DINOv2, and the two combined). The fine-tuned network is nearly perfect on generators related to its training data but falls to a ROC-AUC of 0.69 on five unrelated generators, while our combined CLIP+DINOv2 classifier keeps 0.92. The newest generator was among the easiest to catch (0.99), because it belongs to the same latent-diffusion family as the training generator: architecture family matters more than release date. We also show that the widely used GenImage benchmark contains a file-format shortcut (real photos are JPEG, fakes are PNG) that inflates a CNN's score on unseen generators from 0.69 to 0.83 AUC, and that this advantage disappears after a single JPEG re-save.
+\end{abstract}
+
+\begin{IEEEkeywords}
+AI-generated image detection, generalization, diffusion models, CLIP, DINOv2, dataset bias
+\end{IEEEkeywords}
+
+%======================================================================
+\section{Background and Motivation}
+%======================================================================
+\subsection{The problem}
+Text-to-image models such as Stable Diffusion~\cite{rombach2022ldm}, Midjourney and FLUX turn a short sentence into a realistic photograph in seconds. The same capability is used for misinformation, fraud, fake online profiles and fabricated evidence. Platforms, journalists and fact-checkers therefore need tools that flag synthetic images automatically. Such a tool, a \emph{detector}, is a binary classifier: it takes an image and outputs the probability that it was produced by a generative model rather than a camera.
+
+Building a detector that works on the generators used for training is easy; nearly every method in the literature reaches above 99\% accuracy in that setting. The difficulty is \emph{generalization}. A detector only sees the generators that existed when its training set was collected, while new generators with different architectures keep appearing. A detector that is deployed today will mostly face images from generators it has never seen, so its accuracy on those generators is the number that matters in practice.
+
+\subsection{Previous work and the gap}
+Wang \textit{et al.}~\cite{wang2020cnn} showed that a ResNet-50~\cite{he2016resnet} trained on images from a single GAN (ProGAN), with blur and JPEG augmentation, transfers surprisingly well to other GANs. Later work found that such CNN detectors fail on diffusion models~\cite{corvi2023diffusion, ricker2024diffusion}: the low-level frequency traces they learn are specific to the up-sampling layers of the generators they were trained on~\cite{frank2020frequency}. Ojha \textit{et al.}~\cite{ojha2023universal} proposed to freeze a large pretrained vision-language model, CLIP~\cite{radford2021clip}, and train only a linear classifier on its image embedding. Because the feature space was never optimized for one generator, it overfits much less and transfers better across generator families. GenImage~\cite{zhu2023genimage} is now the standard benchmark for this question: it contains about one million images from eight generators (Stable Diffusion 1.4/1.5, Wukong, Midjourney v5, ADM~\cite{dhariwal2021adm}, GLIDE~\cite{nichol2022glide}, VQDM~\cite{gu2022vqdm} and BigGAN~\cite{brock2019biggan}), each paired with real ImageNet~\cite{deng2009imagenet} photographs of the same classes, and its main protocol is exactly ``train on one generator, test on the others''.
+
+Three gaps remain, and this project addresses each of them.
+\begin{enumerate}
+\item \textbf{Evaluations stop at 2022--23 generators.} GenImage's newest generator is Midjourney v5. Generators released since then (SDXL-Turbo~\cite{sauer2023add}, Sana~\cite{xie2024sana}, FLUX.1) are not covered by any standard benchmark, so we do not know whether published detectors still work on them.
+\item \textbf{Self-supervised features are under-explored.} The frozen-feature approach has almost exclusively used CLIP. DINOv2~\cite{oquab2024dinov2} is trained without text, with a self-distillation objective that preserves local image structure, and may capture different generator traces. It has not been compared with CLIP, or combined with it, under the same protocol.
+\item \textbf{Benchmark bias.} Grommelt \textit{et al.}~\cite{grommelt2024fake} pointed out that in GenImage the real photographs are JPEG files of varying size while the generated images are lossless $512{\times}512$ PNG files. A detector can therefore score well by recognizing the file format and image size rather than the generator. How much of the reported cross-generator generalization is due to this shortcut is unclear.
+\end{enumerate}
+
+\subsection{Contribution}
+This project is a novel application of deep learning to an open problem: we run a controlled \emph{train-on-one, test-on-nine} study with format-normalized data and contribute
+(i) a new test set from the 2024 generator SDXL-Turbo, built with the same prompts and real-image pairing as GenImage;
+(ii) a side-by-side comparison of a fine-tuned CNN, CLIP and DINOv2 features, and a fused CLIP+DINOv2 detector that outperforms both;
+(iii) a format-shortcut control experiment that measures how much the JPEG/PNG bias inflates GenImage scores; and
+(iv) a robustness study under JPEG compression, down-scaling and blur.
+Fig.~\ref{fig:pipeline} summarizes the setup and the three questions we ask.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.92\textwidth]{pipeline.pdf}
+\caption{Overview of the study. All detectors are trained on Stable Diffusion 1.4 images only and evaluated on eight other generators, including SDXL-Turbo images we generated. Every image, real or fake, is passed through the same normalization so that file format cannot be used as a cue; the raw-file ablation removes this step to measure the shortcut.}
+\label{fig:pipeline}
+\end{figure*}
+
+%======================================================================
+\section{Dataset and Modifications}
+%======================================================================
+\subsection{Data sources}
+Table~\ref{tab:data} lists the data. We stream a balanced subset of GenImage~\cite{zhu2023genimage} from the Hugging Face mirror \texttt{nebula/GenImage-arrow}. The training generator is Stable Diffusion 1.4: 10{,}000 real and 10{,}000 fake training images and 1{,}000 + 1{,}000 validation images, all taken from GenImage's training split. Every test set has 1{,}000 real and 1{,}000 fake images taken from GenImage's separate validation split, so no test image was seen during training. We group the test generators into the \emph{same family} as the training generator (SD 1.5 and Wukong, which share Stable Diffusion's latent-diffusion architecture), five \emph{unseen} GenImage generators with different architectures (Midjourney v5, the pixel-space diffusion models ADM and GLIDE, the vector-quantized diffusion model VQDM, and the GAN BigGAN), and our \emph{new} SDXL-Turbo set.
+
+\begin{table}[t]
+\centering
+\caption{Data used in this study (real photos are ImageNet in all splits).}
+\label{tab:data}
+\small
+\begin{tabular}{@{}l p{3.7cm} r@{}}
+\toprule
+Split & Source & Real + fake \\
+\midrule
+Train / val & GenImage: Stable Diffusion 1.4 & 10k+10k / 1k+1k \\
+Same family & GenImage: SD 1.5, Wukong & 1k+1k each \\
+Unseen & GenImage: Midjourney v5, ADM, GLIDE, VQDM, BigGAN & 1k+1k each \\
+New (ours) & SDXL-Turbo (2024), 1 step, $512^2$ & 1k+1k \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{New SDXL-Turbo test set}
+We generated 1{,}000 images with SDXL-Turbo~\cite{sauer2023add} through the \texttt{diffusers} library (one denoising step, guidance scale 0, $512{\times}512$, fp16). SDXL-Turbo is a 2024 model distilled with adversarial diffusion distillation, so it is both newer than anything in GenImage and generates in a single step instead of tens of denoising steps. To make it comparable with GenImage, we used GenImage's own prompt template, ``photo of a \textless ImageNet class\textgreater'', with classes drawn uniformly, instead of the COCO captions we had planned in the proposal: COCO captions would have produced scenes with no matching real photographs. The fakes are paired with 1{,}000 real ImageNet photographs from a held-out pool (GenImage ADM validation reals, disjoint from all other splits). Example images from every test set are shown in Fig.~\ref{fig:examples}.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{examples_2rows.png}
+\caption{Random test images after normalization. Only the first column is real; the rest come from the training generator (SD 1.4, held-out images), the two same-family generators, the five unseen GenImage generators, and our SDXL-Turbo set. Older generators (VQDM, BigGAN) are visibly less realistic yet, as shown below, harder for most detectors.}
+\label{fig:examples}
+\end{figure*}
+
+\subsection{Modifications to remove shortcuts}
+\textbf{Format normalization.} Because GenImage stores real photos as JPEG and fakes as PNG of a fixed size~\cite{grommelt2024fake}, every image, real or fake, is resized so that its short side is 256 pixels, center-cropped to $256{\times}256$, and re-encoded as JPEG at quality 95 before any model sees it. After this step real and fake images share the same size, format and compression history. We keep the original files of the SD 1.4 training set and the GenImage test sets for the raw-file ablation (Section~\ref{sec:shortcut}).
+
+\textbf{De-duplication.} GenImage reuses the same ImageNet photos across generator folders. We hash every real image and drop any test real photo that also appears in training, so that no real test photo was seen during training.
+
+\textbf{Augmentation.} The \texttt{+aug} variants of each detector are trained with the blur and JPEG augmentation of Wang \textit{et al.}~\cite{wang2020cnn}: with probability 0.5 a Gaussian blur with $\sigma\sim U(0,2)$, with probability 0.5 a JPEG re-encode with quality $\sim U\{30,\dots,100\}$, and with probability 0.25 a down-scale by a factor $\sim U(0.5,1)$. For the linear probes we add one augmented copy of the whole training set (40k training samples); the ResNet applies augmentation on the fly.
+
+\textbf{Test-time distortions.} Each test set is additionally evaluated after JPEG compression at quality 90, 75, 50 and 30, a $0.5\times$ down-scale, and Gaussian blur with $\sigma=1$ and $2$, which mimics what happens when images are shared on social media.
+
+%======================================================================
+\section{Models and Experiments}
+%======================================================================
+\subsection{Detectors}
+All detectors are trained on the same SD 1.4 data and output a probability that the image is fake.
+
+\textbf{ResNet-50 fine-tuned (baseline).} An ImageNet-pretrained ResNet-50~\cite{he2016resnet} with its last layer replaced by a single logit, fine-tuned end to end with binary cross-entropy, following~\cite{wang2020cnn}. We train for 3 epochs with AdamW (learning rate $10^{-4}$, weight decay $10^{-4}$, one-cycle schedule), batch size 64, and random $224{\times}224$ resized crops (scale 0.5--1) with horizontal flips. Validation AUC reaches 0.997 after 3 epochs (training loss $0.42\rightarrow0.05$), so the network fits the training generator almost perfectly.
+
+\textbf{CLIP ViT-L/14 probe.} Following Ojha \textit{et al.}~\cite{ojha2023universal}, we freeze OpenAI's CLIP ViT-L/14 image encoder~\cite{radford2021clip} and extract its 768-dimensional projected image embedding from a $224{\times}224$ center crop. A logistic-regression classifier (with feature standardization) is trained on these embeddings; the inverse regularization strength $C\in\{0.01,0.1,1,10\}$ is selected by validation log-loss.
+
+\textbf{DINOv2 ViT-L/14 probe.} The same linear probe on frozen DINOv2 ViT-L/14 features~\cite{oquab2024dinov2}. We concatenate the CLS token with the mean of the patch tokens (2048 dimensions), because the patch tokens keep local texture information that the CLS token alone may discard.
+
+\textbf{CLIP+DINOv2 probe (ours).} Both feature vectors are L2-normalized separately, concatenated (2816 dimensions), and a single logistic regression is trained on top. The motivation is that CLIP, trained to match images with text, encodes high-level semantics, while DINOv2, trained by self-distillation on images alone, keeps more low-level structure; traces of a generator may live in either.
+
+The probes train in seconds on cached features. All experiments ran on a single free Google Colab NVIDIA T4 GPU, about 4 GPU-hours in total including feature extraction and image generation.
+
+\subsection{Evaluation}
+We report the area under the ROC curve (AUC), which measures how well the detector's scores rank fakes above reals independently of any threshold (1.0 is perfect, 0.5 is chance), average precision (AP), and accuracy at the default threshold of 0.5, split into accuracy on real and on fake images. ``Unseen'' always refers to the mean over the five unseen GenImage generators.
+
+\subsection{Experiments tried and how they went}
+\begin{enumerate}
+\item \textbf{Backbone comparison} (4 detectors $\times$ 9 test sets, with and without augmentation). Successful; this is the main result (Section~\ref{sec:results}).
+\item \textbf{Augmentation.} Successful for robustness to compression within the training family, but it did \emph{not} improve generalization to unseen generators and slightly hurt it (Section~\ref{sec:robust}).
+\item \textbf{Format-shortcut control.} The CLIP probe and the ResNet are retrained on the original GenImage files, without normalization, and evaluated on the original test files and after one JPEG q90 save. Successful: it isolates the shortcut (Section~\ref{sec:shortcut}).
+\item \textbf{Further new generators (unsuccessful).} We planned two more 2024 test sets. FLUX.1-schnell (12B parameters) needs about 24\,GB of GPU memory and does not fit on the 16\,GB T4. Sana 0.6B~\cite{xie2024sana} was our fallback: its reference pipeline runs in bfloat16, which the T4 does not support, and our float16 fallback (with the text encoder kept in float32) did not complete on the free Colab GPU, so no Sana test set was produced. The generation script supports both models and only needs a larger GPU.
+\item \textbf{First full run (partly unsuccessful).} Our first complete Colab run streamed the data from the Hugging Face Hub split by split. Five of the eight GenImage test sets failed to download, but the error was caught per source and logged instead of stopping the run, so the run finished with only SD 1.4/1.5 and Wukong as test sets, and the SDXL-Turbo fakes had no paired reals. We added a fallback loader that downloads whole Arrow shards, made the real-photo pool fill from a backup source, and re-ran the full pipeline on a fresh account. The probe AUCs of the three test sets that both runs share agree to three decimals (e.g., CLIP probe on SD 1.4: 0.9865 in both runs), which confirms that the pipeline is reproducible.
+\item \textbf{A misleading first shortcut test.} In the first run we tried to detect the format shortcut by JPEG-compressing the test images: the CLIP probe's accuracy on fakes dropped from 0.94 to 0.68 after one q90 save while accuracy on reals stayed high. This looked like a format effect, but this drop belonged to the probe trained on \emph{normalized} images, which cannot rely on a format cue, while the raw-trained probe dropped less (0.97 to 0.88). It is a general sensitivity to compression, not evidence of a shortcut. The proper control is to compare detectors trained with and without normalization, which is what experiment 3 does.
+\item \textbf{Data source issues.} The first GenImage mirror we tried (\texttt{bitmind/GenImage\_*}) does not include the SD 1.4 training set, so we switched to \texttt{nebula/GenImage-arrow}.
+\end{enumerate}
+
+%======================================================================
+\section{Results}
+\label{sec:results}
+%======================================================================
+\subsection{Transfer to unseen generators}
+Fig.~\ref{fig:heatmap} shows the AUC of every detector on every test generator and Table~\ref{tab:summary} summarizes it. Four findings stand out.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.74\textwidth]{heatmap_auc.pdf}
+\caption{Detection ROC-AUC of each detector (rows) on each test generator (columns); every detector is trained on Stable Diffusion 1.4 only (SD 1.4$^*$ is its held-out test split). Darker is better; 0.5 is chance. All detectors are near-perfect on the latent-diffusion family (left and right blocks), but only the frozen-feature probes, and especially the fused CLIP+DINOv2 probe, keep high AUC on the five unseen GenImage generators (middle block).}
+\label{fig:heatmap}
+\end{figure*}
+
+\begin{table*}[!t]
+\centering
+\caption{Summary of results. AUC/AP/accuracy are means over the generators in each group; ``unseen'' is the five unseen GenImage generators. Accuracy at threshold 0.5 is split into real and fake images. Best value per column in bold (normalized-data detectors only).}
+\label{tab:summary}
+\small
+\begin{tabular}{@{}l ccccc cc c@{}}
+\toprule
+ & Same family & \multicolumn{4}{c}{Unseen GenImage (5 generators)} & SDXL-Turbo & & Unseen, JPEG q50 \\
+\cmidrule(lr){3-6}
+Detector & AUC & AUC & AP & real acc & fake acc & AUC & & AUC \\
+\midrule
+ResNet-50 fine-tuned            & 0.992 & 0.688 & 0.680 & \textbf{0.991} & 0.087 & 0.980 & & 0.642 \\
+\quad + aug                     & 0.991 & 0.641 & 0.643 & 0.980 & 0.109 & 0.971 & & 0.642 \\
+CLIP ViT-L/14 probe             & 0.978 & 0.822 & 0.811 & 0.936 & 0.424 & 0.975 & & 0.682 \\
+\quad + aug                     & 0.976 & 0.807 & 0.793 & 0.939 & 0.382 & 0.968 & & 0.707 \\
+DINOv2 ViT-L/14 probe           & 0.987 & 0.882 & 0.884 & 0.948 & 0.567 & 0.957 & & 0.841 \\
+\quad + aug                     & 0.986 & 0.879 & 0.880 & 0.948 & 0.561 & 0.954 & & 0.841 \\
+CLIP+DINOv2 probe (ours)        & \textbf{0.994} & \textbf{0.924} & \textbf{0.924} & 0.971 & \textbf{0.585} & \textbf{0.989} & & \textbf{0.860} \\
+\quad + aug                     & 0.993 & 0.906 & 0.905 & 0.970 & 0.538 & 0.985 & & 0.856 \\
+\midrule
+\multicolumn{9}{@{}l}{\textit{Format-shortcut ablation: trained and tested on the original GenImage files (no normalization)}} \\
+ResNet-50, raw files            & 0.995 & 0.833 & 0.822 & 0.994 & 0.180 & -- & & -- \\
+CLIP probe, raw files           & 0.988 & 0.897 & 0.890 & 0.964 & 0.534 & -- & & -- \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{format_shortcut.pdf}
+\caption{Format-shortcut control. Mean AUC on the five unseen GenImage generators for detectors trained on normalized images (ours) or on the original files, evaluated on the test files as stored (blue) and after one JPEG q90 save (orange). The gain from raw-file training disappears once the PNG/JPEG difference is removed.}
+\label{fig:shortcut}
+\end{figure}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.72\textwidth]{jpeg_two_panel.pdf}
+\caption{Robustness to JPEG compression applied at test time: mean AUC for (a) the same-family generators (SD 1.5, Wukong, SDXL-Turbo) and (b) the five unseen GenImage generators. Solid lines: trained without augmentation; dashed: with blur/JPEG/resize augmentation.}
+\label{fig:jpeg}
+\end{figure*}
+
+\textbf{(1) The fine-tuned CNN overfits to its training family.} ResNet-50 reaches 0.99 AUC on SD 1.5, Wukong and SDXL-Turbo, but only 0.69 on the five unseen generators and is near chance on ADM (0.56), VQDM (0.62) and BigGAN (0.65). At the default threshold it labels 99\% of real images correctly but catches only 9\% of unseen fakes: it has learned traces specific to the Stable Diffusion autoencoder and calls everything else real.
+
+\textbf{(2) Frozen foundation-model features transfer much better, and DINOv2 beats CLIP.} A linear classifier on frozen CLIP features reaches 0.82 unseen AUC, reproducing the finding of~\cite{ojha2023universal} on GenImage, and DINOv2 reaches 0.88. The two are complementary: CLIP is better on Midjourney (0.93 vs.\ 0.85), while DINOv2 is far better on VQDM (0.95 vs.\ 0.76) and BigGAN (0.90 vs.\ 0.76), the generators whose artefacts are most local.
+
+\textbf{(3) Fusing CLIP and DINOv2 is best (novel).} The fused probe reaches 0.92 unseen AUC and AP, better than either backbone alone on average and on four of the five unseen generators, with no extra training cost. ADM remains the hardest generator for every detector (best AUC 0.84).
+
+\textbf{(4) The 2024 generator is easy; family matters more than date (novel).} SDXL-Turbo, the newest generator in the study, is detected with 0.96--0.99 AUC by every detector, including the ResNet. SDXL-Turbo is a latent-diffusion model that decodes images with a VAE of the same architecture as SD 1.4's, so it likely leaves similar decoder traces. Generator \emph{family}, not release date, decides how hard a new generator is.
+
+\textbf{Calibration.} AUC is high, but accuracy at the fixed 0.5 threshold is not: even the fused probe keeps 97\% accuracy on reals while catching only 59\% of unseen fakes. The score still ranks most unseen fakes above reals, but the decision threshold learned on SD 1.4 is too strict for other generators. A deployed detector would need its threshold recalibrated, for example on a small set of recent fakes.
+
+\subsection{Format-shortcut control}
+\label{sec:shortcut}
+Fig.~\ref{fig:shortcut} compares detectors trained on our normalized images with the same detectors trained on the original GenImage files. Evaluated on the files as stored, raw training looks like a large improvement on unseen generators: ResNet-50 rises from 0.69 to 0.83 AUC (+0.15) and the CLIP probe from 0.82 to 0.90. However, after one JPEG q90 re-save of the test images, which removes the PNG/JPEG difference while barely changing the image content, the raw-trained ResNet drops to 0.65, below the normalized model (0.68), and the raw-trained CLIP probe to 0.81, about the same as the normalized one (0.79). The extra performance of raw training therefore came from recognizing the file format, not the generator. This confirms the concern of~\cite{grommelt2024fake} quantitatively on GenImage's cross-generator protocol: part of the reported generalization measures file format, and format normalization should be standard practice.
+
+
+\subsection{Robustness to everyday image processing}
+\label{sec:robust}
+Fig.~\ref{fig:jpeg} shows AUC as test images are compressed more and more. Within the training family (left), all detectors stay above 0.89 AUC even at JPEG quality 30, and augmentation clearly helps: the ResNet's AUC at quality 30 rises from 0.93 to 0.97, and its accuracy on SD 1.5 fakes at quality 30 rises from 23\% to 90\%. Without augmentation, compression mainly makes fakes look real: scores shift toward ``real'' rather than becoming random, which is visible in fake accuracy falling much faster than AUC.
+
+On unseen generators (right), the picture differs. DINOv2 and the fused probe degrade gracefully (fused: 0.92 to 0.84 at quality 30), whereas the CLIP probe falls from 0.82 to 0.68, so DINOv2 features are also the more robust ones. Augmentation does not help on unseen generators and lowers clean AUC slightly for every detector (fused: 0.92 to 0.91; ResNet: 0.69 to 0.64). Down-scaling by $0.5\times$ and blur show the same pattern (fused probe on unseen generators: 0.88 and 0.85 AUC). Augmentation buys robustness to post-processing of known generators, not generalization to new ones.
+
+
+%======================================================================
+\section{Discussion and Conclusion}
+%======================================================================
+\textbf{Consistency with expectations.} We expected the fine-tuned CNN to generalize worst and frozen features to generalize better, as reported for GANs and CLIP~\cite{wang2020cnn, ojha2023universal}; this held. Three results differed from our expectations. First, we expected the newest generator to be the hardest, but SDXL-Turbo was among the easiest; difficulty is driven by architectural distance from the training generator, not by how recent or realistic the generator is (the visibly cruder VQDM and BigGAN images were much harder to detect than photorealistic SDXL-Turbo images). Second, DINOv2, which has never been trained with language, beat CLIP, which is the usual choice in the literature. Third, augmentation, a standard ingredient since~\cite{wang2020cnn}, did not help generalization.
+
+\textbf{Implications.} (i) A cheap detector, a linear classifier on two frozen pretrained models, generalizes much better than an expensive fine-tuned CNN; what the backbone learned during pre-training matters more than fine-tuning on fakes. (ii) Detectors trained on today's Stable-Diffusion-like data will likely keep working on new members of that family, but a genuinely different architecture (as ADM and VQDM are relative to SD 1.4) is where they fail, so benchmarks should be organized by architecture family, not by date. (iii) Benchmark numbers on GenImage without format normalization overstate generalization; we recommend that future work normalize format and size, or at least report results after a JPEG re-save.
+
+\textbf{How the experimental design shaped the results.} Training on a single generator and normalizing every image made the comparison strict but fair: the absolute numbers are lower than those reported in papers that train on raw files, but they measure the generator rather than the file. The fixed 0.5 threshold explains the gap between high AUC and modest accuracy. Our sample of 1{,}000 + 1{,}000 images per generator gives AUC estimates with a standard error of roughly 0.01, enough to separate the detectors but not small differences between close variants such as DINOv2 with and without augmentation.
+
+\subsection{Next steps}
+The main question raised at the poster session was what comes next. We list the next steps in priority order.
+
+\textbf{(1) Diffusion-transformer generators.} Generate the FLUX.1-schnell and Sana 0.6B test sets on a GPU with at least 24\,GB and bfloat16 support (our script already supports both). These are diffusion transformers whose autoencoders differ from Stable Diffusion's, so they are the decisive test of finding (4): if generator family drives difficulty, all detectors should drop toward their unseen-GenImage level, and the fused probe should again be the most robust.
+
+\textbf{(2) Threshold calibration.} Re-estimate the decision threshold from a small labeled set (e.g., 50 real and 50 fake images) of a new generator, or adapt it without labels by matching the score distribution of incoming images. This does not change AUC but should close most of the gap between the fused probe's 0.92 AUC and its 59\% unseen-fake accuracy, which is what matters for a deployed detector.
+
+\textbf{(3) Multi-family training.} Add one generator from a different family to the training set (e.g., SD 1.4 plus ADM) and measure how much of the unseen gap closes on the remaining generators.
+
+\textbf{(4) Stronger detectors and error analysis.} Replace the linear probe with parameter-efficient fine-tuning (e.g., LoRA) of the fused CLIP+DINOv2 backbones, and use occlusion maps on the hardest generator (ADM) to see why its fakes are missed.
+
+%======================================================================
+\section*{Code Availability}
+%======================================================================
+All code, configuration files, result tables (CSV) and the scripts that produce every figure in this report are available at
+\url{https://github.com/ZiheLiu0424/elec576-aigi-detection}.
+The repository includes a one-click Google Colab notebook (\texttt{notebooks/run\_colab.ipynb}) that reproduces the full pipeline: data download and normalization, SDXL-Turbo generation, feature extraction, detector training, evaluation and figures. The report source is in the \texttt{report/} folder.
+
+%======================================================================
+\section*{Group Members' Roles}
+%======================================================================
+This was an individual project. \textbf{Zihe (Leo) Liu} carried out all parts of the work: choosing the research question and writing the proposal; designing the train-on-one, test-on-nine protocol and the format-shortcut control; writing the data pipeline (GenImage streaming, normalization, de-duplication) and generating the SDXL-Turbo test set; implementing and training the ResNet-50 baseline and the CLIP, DINOv2 and fused linear probes; running the experiments on Google Colab, including diagnosing and re-running the failed first run; analyzing the results and making the figures; and preparing the poster, presentation and this report.
+
+%======================================================================
+\bibliographystyle{IEEEtran}
+\begin{thebibliography}{99}
+
+\bibitem{rombach2022ldm}
+R.~Rombach, A.~Blattmann, D.~Lorenz, P.~Esser, and B.~Ommer, ``High-resolution image synthesis with latent diffusion models,'' in \emph{Proc. IEEE/CVF CVPR}, 2022, pp. 10684--10695.
+
+\bibitem{wang2020cnn}
+S.-Y. Wang, O.~Wang, R.~Zhang, A.~Owens, and A.~A. Efros, ``CNN-generated images are surprisingly easy to spot\ldots\ for now,'' in \emph{Proc. IEEE/CVF CVPR}, 2020, pp. 8695--8704.
+
+\bibitem{he2016resnet}
+K.~He, X.~Zhang, S.~Ren, and J.~Sun, ``Deep residual learning for image recognition,'' in \emph{Proc. IEEE CVPR}, 2016, pp. 770--778.
+
+\bibitem{corvi2023diffusion}
+R.~Corvi, D.~Cozzolino, G.~Zingarini, G.~Poggi, K.~Nagano, and L.~Verdoliva, ``On the detection of synthetic images generated by diffusion models,'' in \emph{Proc. IEEE ICASSP}, 2023.
+
+\bibitem{ricker2024diffusion}
+J.~Ricker, S.~Damm, T.~Holz, and A.~Fischer, ``Towards the detection of diffusion model deepfakes,'' in \emph{Proc. VISAPP}, 2024.
+
+\bibitem{frank2020frequency}
+J.~Frank, T.~Eisenhofer, L.~Sch\"onherr, A.~Fischer, D.~Kolossa, and T.~Holz, ``Leveraging frequency analysis for deep fake image recognition,'' in \emph{Proc. ICML}, 2020, pp. 3247--3258.
+
+\bibitem{ojha2023universal}
+U.~Ojha, Y.~Li, and Y.~J. Lee, ``Towards universal fake image detectors that generalize across generative models,'' in \emph{Proc. IEEE/CVF CVPR}, 2023, pp. 24480--24489.
+
+\bibitem{radford2021clip}
+A.~Radford \emph{et al.}, ``Learning transferable visual models from natural language supervision,'' in \emph{Proc. ICML}, 2021, pp. 8748--8763.
+
+\bibitem{zhu2023genimage}
+M.~Zhu \emph{et al.}, ``GenImage: A million-scale benchmark for detecting AI-generated image,'' in \emph{Proc. NeurIPS Datasets and Benchmarks Track}, 2023.
+
+\bibitem{dhariwal2021adm}
+P.~Dhariwal and A.~Nichol, ``Diffusion models beat GANs on image synthesis,'' in \emph{Proc. NeurIPS}, 2021.
+
+\bibitem{nichol2022glide}
+A.~Nichol \emph{et al.}, ``GLIDE: Towards photorealistic image generation and editing with text-guided diffusion models,'' in \emph{Proc. ICML}, 2022.
+
+\bibitem{gu2022vqdm}
+S.~Gu \emph{et al.}, ``Vector quantized diffusion model for text-to-image synthesis,'' in \emph{Proc. IEEE/CVF CVPR}, 2022.
+
+\bibitem{brock2019biggan}
+A.~Brock, J.~Donahue, and K.~Simonyan, ``Large scale GAN training for high fidelity natural image synthesis,'' in \emph{Proc. ICLR}, 2019.
+
+\bibitem{deng2009imagenet}
+J.~Deng, W.~Dong, R.~Socher, L.-J. Li, K.~Li, and L.~Fei-Fei, ``ImageNet: A large-scale hierarchical image database,'' in \emph{Proc. IEEE CVPR}, 2009, pp. 248--255.
+
+\bibitem{sauer2023add}
+A.~Sauer, D.~Lorenz, A.~Blattmann, and R.~Rombach, ``Adversarial diffusion distillation,'' arXiv:2311.17042, 2023.
+
+\bibitem{xie2024sana}
+E.~Xie \emph{et al.}, ``SANA: Efficient high-resolution image synthesis with linear diffusion transformers,'' arXiv:2410.10629, 2024.
+
+\bibitem{oquab2024dinov2}
+M.~Oquab \emph{et al.}, ``DINOv2: Learning robust visual features without supervision,'' \emph{Trans. Mach. Learn. Res.}, 2024.
+
+\bibitem{grommelt2024fake}
+P.~Grommelt, L.~Weiss, F.-J. Pfreundt, and J.~Keuper, ``Fake or JPEG? Revealing common biases in generated image detection datasets,'' arXiv:2403.17608, 2024.
+
+\end{thebibliography}
+
+\end{document}
